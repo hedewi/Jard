@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>جرد الصيدلية</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#6b7380;--pri:#0f766e;--bd:#e2e5ea;--red:#c0392b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171a;--card:#1d2226;--tx:#e8eaed;--mut:#9aa3ad;--pri:#2dd4bf;--bd:#2c3339;--red:#ff7b6b}}
+:root[data-theme="dark"]{--bg:#14171a;--card:#1d2226;--tx:#e8eaed;--mut:#9aa3ad;--pri:#2dd4bf;--bd:#2c3339;--red:#ff7b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;font-size:16px}
+.w{max-width:560px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:4px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+input{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+button{font:inherit;border:0;border-radius:8px;padding:10px 14px;background:var(--pri);color:#fff;cursor:pointer}
+button.g{background:transparent;color:var(--pri);border:1px solid var(--bd)}
+button.r{background:transparent;color:var(--red);padding:6px 10px}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}.row>button{flex:0 0 auto}
+.sm{color:var(--mut);font-size:13px}
+.li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.li:last-child{border:0}
+.q{display:flex;align-items:center;gap:6px}
+.q button{padding:4px 12px;font-size:18px}
+.q b{min-width:34px;text-align:center;font-size:18px}
+.exp{color:var(--red)}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1}
+.tabs button.on{background:var(--pri);color:#fff}
+.nm{flex:1;min-width:0;word-break:break-word}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>📋 جرد الصيدلية</h1>
+<div id="app"><div class="card sm">جاري التحميل…</div></div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+(function(){
+var firebaseConfig={apiKey:"AIzaSyBgX7k6J8Fs-wNibDLHrxZsXXoD-q53sN4",authDomain:"inventory-a90b6.firebaseapp.com",projectId:"inventory-a90b6",storageBucket:"inventory-a90b6.firebasestorage.app",messagingSenderId:"530872614977",appId:"1:530872614977:web:9581a1c31ba6c1c7b386c0"};
+var db=null,me=null,myName='',lists=[],items=[],cur=null,filter='all',q='',unsubL=null,unsubI=null,ready=false,lastErr='';
+var app=document.getElementById('app');
+try{myName=localStorage.getItem('jard_name')||''}catch(e){}
+
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function btn(t,c,f){var b=el('button',c,t);b.onclick=f;return b}
+
+function render(){
+  app.textContent='';
+  if(!ready){app.appendChild(el('div','card sm',lastErr||'جاري الاتصال بقاعدة البيانات…'));return}
+  if(!myName){nameScreen();return}
+  if(cur){listScreen();return}
+  homeScreen();
+}
+
+function nameScreen(){
+  var c=el('div','card');c.appendChild(el('div','','اكتب اسمك (هيظهر على قايمتك):'));
+  var i=el('input');i.placeholder='مثال: أحمد';i.style.margin='8px 0';c.appendChild(i);
+  c.appendChild(btn('دخول','',function(){var v=i.value.trim();if(!v)return;myName=v;try{localStorage.setItem('jard_name',v)}catch(e){}render()}));
+  app.appendChild(c);
+}
+
+function homeScreen(){
+  var top=el('div','row');top.style.marginBottom='10px';
+  top.appendChild(el('div','sm','أهلا يا '+myName));
+  top.appendChild(btn('تغيير الاسم','g',function(){myName='';try{localStorage.removeItem('jard_name')}catch(e){}render()}));
+  app.appendChild(top);
+  var st=el('div','sm','القوايم: '+lists.length+' • الأصناف: '+items.length);st.style.marginBottom='8px';app.appendChild(st);
+  if(!lists.length)app.appendChild(btn('استيراد القوايم الجاهزة (5 قوايم • 83 صنف)','',seed));
+  var add=el('div','card');var r=el('div','row');
+  var i=el('input');i.placeholder='اسم قايمة جديدة (مثال: رف المضادات)';
+  r.appendChild(i);
+  r.appendChild(btn('إضافة','',function(){
+    var v=i.value.trim();if(!v)return;
+    db.collection('lists').add({name:v,owner:myName,ownerId:me||'',createdAt:Date.now()}).catch(showErr);i.value='';
+  }));
+  add.appendChild(r);app.appendChild(add);
+  var t=el('div','tabs');
+  [['all','كل القوائم'],['mine','قوائمي']].forEach(function(p){
+    var b=btn(p[1],filter===p[0]?'on':'g',function(){filter=p[0];render()});t.appendChild(b)});
+  app.appendChild(t);
+  var shown=lists.filter(function(l){return filter==='all'||l.owner===myName});
+  if(!shown.length)app.appendChild(el('div','card sm','مفيش قوايم هنا. اعمل أول قايمة من فوق.'));
+  shown.forEach(function(l){
+    var c=el('div','card');c.style.cursor='pointer';
+    var n=items.filter(function(x){return x.listId===l.id}).length;
+    c.appendChild(el('div','',l.name));
+    c.appendChild(el('div','sm','بتاعة: '+l.owner+' • '+n+' صنف'));
+    c.onclick=function(){cur=l.id;q='';render()};
+    app.appendChild(c);
+  });
+}
+
+function listScreen(){
+  var l=lists.filter(function(x){return x.id===cur})[0];
+  if(!l){cur=null;render();return}
+  var top=el('div','row');top.style.marginBottom='10px';
+  top.appendChild(btn('→ رجوع','g',function(){cur=null;render()}));
+  var h=el('div','');h.appendChild(el('b','',l.name));h.appendChild(el('div','sm','بتاعة: '+l.owner));top.appendChild(h);
+  app.appendChild(top);
+
+  var add=el('div','card');
+  var n=el('input');n.placeholder='اسم الصنف';
+  var r=el('div','row');r.style.marginTop='8px';
+  var c=el('input');c.type='number';c.inputMode='numeric';c.placeholder='العدد';c.min='0';
+  var d=el('input');d.type='month';d.title='تاريخ الصلاحية (اختياري)';
+  var fs=fracSel('');r.appendChild(c);r.appendChild(fs);r.appendChild(d);
+  var hint=el('div','sm','تاريخ الصلاحية اختياري');hint.style.margin='6px 0';
+  add.appendChild(n);add.appendChild(r);add.appendChild(hint);
+  add.appendChild(btn('+ إضافة للجرد','',function(){
+    var nm=n.value.trim();if(!nm)return;
+    var qty=parseInt(c.value,10);if(isNaN(qty))qty=0;
+    db.collection('items').add({listId:cur,name:nm,qty:qty,frac:fs.value,expiry:d.value||'',by:myName,updatedAt:Date.now()}).catch(showErr);
+    n.value='';c.value='';d.value='';fs.value='';n.focus();
+  }));
+  app.appendChild(add);
+
+  var s=el('input');s.placeholder='🔍 بحث في القايمة';s.value=q;s.style.marginBottom='10px';
+  s.oninput=function(){q=s.value;renderItems(box)};
+  app.appendChild(s);
+  var box=el('div','card');app.appendChild(box);
+  renderItems(box);
+
+  var f=el('div','row');f.style.marginTop='6px';
+  f.appendChild(btn('⬇ تحميل CSV','g',function(){exportCsv(l)}));
+  if(l.owner===myName)f.appendChild(btn('حذف القايمة','r',function(){
+    if(!confirmDel(l))return;
+  }));
+  app.appendChild(f);
+}
+
+var pendingDel=null;
+function confirmDel(l){
+  if(pendingDel===l.id){
+    items.filter(function(x){return x.listId===l.id}).forEach(function(x){db.doc('items/'+x.id).delete()});
+    db.doc('lists/'+l.id).delete().catch(showErr);pendingDel=null;cur=null;render();return false}
+  pendingDel=l.id;alert2('اضغط "حذف القايمة" مرة تانية للتأكيد');return false;
+}
+function alert2(m){var e=el('div','card sm',m);e.style.borderColor='var(--red)';app.insertBefore(e,app.firstChild);setTimeout(function(){if(e.parentNode)e.remove()},20000)}
+function showErr(e){alert2('حصل خطأ: '+((e&&e.message)||e))}
+
+function renderItems(box){
+  box.textContent='';
+  var list=items.filter(function(x){return x.listId===cur&&(!q||x.name.toLowerCase().indexOf(q.toLowerCase())>=0)});
+  list.sort(function(a,b){return (b.updatedAt||0)-(a.updatedAt||0)});
+  if(!list.length){box.appendChild(el('div','sm','مفيش أصناف.'));return}
+  list.forEach(function(x){
+    var row=el('div','li');
+    var nm=el('div','nm');nm.appendChild(el('div','',x.name));
+    var meta=[];if(x.by)meta.push(x.by);
+    var m=el('div','sm'+(isExp(x.expiry)?' exp':''),meta.join(' • '));nm.appendChild(m);
+    var er=el('div','sm');er.style.cssText='display:flex;align-items:center;gap:6px;margin-top:4px';er.appendChild(el('span','','صلاحية:'));
+    var ed=el('input');ed.type='month';ed.value=x.expiry||'';ed.style.cssText='width:auto;padding:4px 6px;font-size:14px;flex:0 1 auto'+(isExp(x.expiry)?';color:var(--red);border-color:var(--red)':'');
+    ed.onchange=function(){db.doc('items/'+x.id).update({expiry:ed.value,by:myName,updatedAt:Date.now()}).catch(showErr)};
+    er.appendChild(ed);nm.appendChild(er);
+    row.appendChild(nm);
+    var qd=el('div','q');
+    qd.appendChild(btn('−','g',function(){setQty(x,Math.max(0,x.qty-1))}));
+    qd.appendChild(el('b','',qtyText(x)));
+    qd.appendChild(btn('+','g',function(){setQty(x,x.qty+1)}));
+    var fsel=fracSel(x.frac||'');fsel.onchange=function(){db.doc('items/'+x.id).update({frac:fsel.value,by:myName,updatedAt:Date.now()}).catch(showErr)};qd.appendChild(fsel);
+    row.appendChild(qd);
+    row.appendChild(btn('✕','r',function(){db.doc('items/'+x.id).delete().catch(showErr)}));
+    box.appendChild(row);
+  });
+}
+var FR={'':'','1/2':'½','1/3':'⅓','1/4':'¼','1/5':'⅕','1/6':'⅙'};
+function qtyText(x){var f=FR[x.frac||'']||'';if(!f)return String(x.qty);return x.qty?x.qty+' '+f:f}
+function fracSel(v){var s=document.createElement('select');s.style.cssText='padding:8px 4px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;flex:0 0 auto;width:auto;min-width:58px';
+  [['','كسر'],['1/2','½'],['1/3','⅓'],['1/4','¼'],['1/5','⅕'],['1/6','⅙']].forEach(function(p){var o=document.createElement('option');o.value=p[0];o.textContent=p[1];s.appendChild(o)});s.value=v;return s}
+function isExp(m){if(!m)return false;var n=new Date();var cm=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0');return m<=cm}
+function setQty(x,v){db.doc('items/'+x.id).update({qty:v,by:myName,updatedAt:Date.now()}).catch(showErr)}
+
+function exportCsv(l){
+  var rows=[['الصنف','العدد','الصلاحية','بواسطة']];
+  items.filter(function(x){return x.listId===l.id}).forEach(function(x){rows.push([x.name,qtyText(x),x.expiry||'',x.by||''])});
+  var csv='\ufeff'+rows.map(function(r){return r.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"'}).join(',')}).join('\n');
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='jard-'+l.name+'.csv';document.body.appendChild(a);a.click();a.remove();
+}
+
+function seed(){
+  var W=[['محمد صالح',['CIPRA-PRO 10MG 30TAB','PEROLEAD 10MG TAB','MOVXIR 50/500 TAB','VISCERALGINE 20T','NANAZOXID 500MG 18TAB','DAPAGLIF 10 NP','CELEBORG 200MG 20 TAB','EMPACOZA PLUS 10/5 TAB','GRANTOCHIZAN TAB','SOFY MAX MUSK','DIACURIMAP PLUS 25/5','PROTOFIX 40MG 14TAB','BLOKATENSE HCT 160/5/1','CIDOPHAGE 500 TAB NP','LAXEOL PI 5MG NP NP','OXYMET NASAL DROPS','FELDENE IM 20MG 6AMP']],
+  ['بندق',['DIMRA 20TAB','SEDATUSS SUSP','OTRIVIN BABY SALINE N.D','TELFAST 6MG 100ML SYRUP','FUCHS فرشاة اسنان','LUNA LIP MOIS','TAMSULIN .4MG 28CAPS','VINAX TAB','OLAPEX 10MG TAB','DEPURDENT TOOTHPASTE','MAVILOR 5 MG 30 TAB','CLATEX 75MG 30TAB','RANI-F 6SAC','KETOLAC 5 AMPOULS NP','EVA كريم بشرة','حفاضات كبار','GLUCOPHAGE 500MG 50']],
+  ['محمود',['MOIST-1 CREAM','ORLY 20 CAP NPN.P','TULANGO SLIM CAP','OTAL 5ML EAR DROPS','CATAFAST 50MG 9 SAC','AMARYL 1MG 30TAB','TORSERETIC 10 MG 30 TAB','CALCIDEP','كحول ايثلى','CHOLEROSE PLUS 20/10','PRETTIER EYE CONTOUR','HEPTA PANTHENOL BETA','صابونه جليسرين','1.2.3 TAB NP NP','KENACOMB 15GM CREAM','VILDAGLUSE PLUS 50/10','QUITAPEX 25MG NP']],
+  ['سارة',['AVEROCOXIB 90MG 20 TAB','ELAY SPRAY 70ML','ROTAHELEX ORAL DROPS','NIZAPEX 80ML SHAMPOO','ماكينة حريمى جيليت','ALPHINTERN NP','PANADOL EXTRA NP 24T','AMARYL M 30 TABLETS N.P','CANDALKAN PLUS 16/12.5','TEARS GUARD EYE.D.NP','FAWAR FRUT 6 SACHETS','NORVASC 5MG 30T. NP','THROMBO 75MG 30TAB','ZURCAL 40 28 TAB','CANDALKAN 4MG','LASILACTONE 50MG 30TAB']],
+  ['محمد جابر',['CLOPEX 75MG 30TAB N.P','WESTABREATH TAB','PICOLAX 15CC DROP','دريسنج لاصق 25*10','DEPOVIT B12 1000MCG 5','AMARYL 3MG 30TAB','EZAPRIL-CO 20TAB NP','PRISOLINE E.D NP NP','TADANERFI 20MG STRIPS','PECTOL FRESH','DOWNOPRAZOL 7 PACKETS','BRONCHOPRO DROPS 30','DIOSED-C 500MG 20T','SOFENACIN 5MG TABLETS','NATRILIX SR 30TN.P','PANADOL ACUTE HEAD C']]];
+  var b=db.batch(),t=Date.now();
+  W.forEach(function(w,i){var lid='l'+(i+1);
+    b.set(db.collection('lists').doc(lid),{name:'قايمة '+w[0],owner:w[0],createdAt:t+i});
+    w[1].forEach(function(n,j){b.set(db.collection('items').doc(lid+'_'+j),{listId:lid,name:n,qty:0,frac:'',expiry:'',by:'',updatedAt:t-j})})});
+  b.commit().catch(showErr);
+}
+
+function start(){
+  try{firebase.initializeApp(firebaseConfig);db=firebase.firestore()}catch(e){lastErr='إعدادات Firebase غير صحيحة';render();return}
+  ready=true;
+  db.collection('lists').onSnapshot(function(s){lists=s.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})}).sort(function(a,b){return (a.createdAt||0)-(b.createdAt||0)});render()},showErr);
+  db.collection('items').onSnapshot(function(s){items=s.docs.map(function(d){return Object.assign({},d.data(),{id:d.id})});
+    if(cur&&document.activeElement&&document.activeElement.tagName==='INPUT'){var bx=document.querySelectorAll('.card');renderItems(bx[bx.length-1])}else render()},showErr);
+  render();
+}
+render();
+if(firebaseConfig.apiKey==='PASTE'){lastErr='لازم تحط إعدادات Firebase في الملف.';render()}else start();
+})();
+</script>
+</body>
+</html>
